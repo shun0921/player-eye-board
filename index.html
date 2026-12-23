@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ja" data-site>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="play-data" content="">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>作戦ボード | Player Eye</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="board.css">
+</head>
+<body class="listing">
+<header><nav>
+  <a class="brand" href="./" title="作戦一覧へ"><svg viewBox="0 0 36 26" width="31" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="34" height="24" rx="4"/><path d="M18 1v24M1 8h5v10H1m34-10h-5v10h5"/><circle cx="18" cy="13" r="5"/></svg>Player Eye</a>
+  <b>作戦ボード</b>
+  <button id="import" class="push onlyList"><svg viewBox="0 0 24 24"><path d="M4 14v6h16v-6M12 3v12m-5-5 5 5 5-5"/></svg>ファイルを開く</button>
+  <div class="push row edit" id="editorNav">
+    <button id="library">‹ 作戦一覧</button>
+    <span id="status" role="status"></span>
+    <button class="main" id="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13v7h14v-7M12 15V3m-5 5 5-5 5 5"/></svg><span>チームに</span>共有</button>
+  </div>
+  <strong class="push view">チーム共有用</strong>
+</nav></header>
+<main>
+  <div id="collection" class="onlyList">
+    <div class="row listHeading">
+      <h1>作戦一覧</h1>
+      <button id="new" class="main push">＋ 新しく作る</button>
+    </div>
+    <div id="saved"></div>
+    <div id="empty">まだ作戦がありません。新しく作るか、下のお手本を選んで始めましょう。</div>
+    <h2>お手本から作る</h2>
+    <div id="examples"></div>
+    <input hidden type="file" accept=".json" id="file">
+  </div>
+  <div id="editor">
+  <div class="heading row">
+    <div class="grow">
+      <label class="edit row titleBox">
+        <input id="title" aria-label="作戦名" maxlength="48" placeholder="作戦名を入力">
+        <svg viewBox="0 0 24 24"><path d="m5 15 12-12 4 4-12 12-6 2zM14 6l4 4"/></svg>
+      </label>
+      <h1 class="view" id="teamTitle"></h1>
+      <p class="view">自分の背番号を選んで、試合中の動きを確認しよう。<span id="validity"></span></p>
+    </div>
+    <div class="row edit modes">
+      <button id="toPitch" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/><circle cx="12" cy="12" r="4"/></svg>配置を作る</button>
+      <button id="toEye" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M1 12Q12 -4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>選手目線</button>
+    </div>
+  </div>
+  <div class="workspace">
+    <section id="overview">
+      <div class="row bar">
+        <div class="legend"><span id="home"></span><span id="away"></span></div>
+        <button id="setup" class="edit">チーム設定</button>
+        <button class="push edit" id="undo" title="直前の変更を取り消す">↶ 戻す</button>
+      </div>
+      <canvas id="field" aria-label="作戦ボード。選手をタップすると目線を切り替えます"></canvas>
+      <div class="row foot"><span id="fieldTip"></span><button class="push edit" id="linked" role="switch" aria-checked="true" title="ボールに合わせて味方と相手を動かす">全員連動<i></i></button><span class="view push attack">攻撃方向 →</span></div>
+    </section>
+    <section id="eye">
+      <div class="row bar"><h2>選手目線</h2><select id="player" aria-label="目線の選手"></select>
+        <button class="push icon" id="expand" aria-label="選手目線を拡大"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+      </div>
+      <div class="screen"><canvas id="c3d" aria-label="ドラッグして周囲を見渡す"></canvas>
+        <span id="loading">選手目線を準備中…</span><button id="center">視線を戻す</button>
+      </div>
+      <div class="row caption"><span id="focusLabel"></span><span class="push">ドラッグで見渡す</span></div>
+      <div class="coach">
+        <div class="row"><h3 id="cueHeading"></h3><label class="push edit">見る場所 <select id="target" aria-label="見る場所"></select></label></div>
+        <textarea class="edit" id="cue" rows="2" maxlength="120" placeholder="例）相手の2番が前に出たら、背後に走る"></textarea>
+        <p class="view" id="message"></p>
+      </div>
+    </section>
+    <section id="timeline">
+      <div class="edit railHead row"><h2>動きの順番</h2><button id="help" class="push" aria-label="使い方">使い方</button></div>
+      <div id="frames"></div>
+      <div class="edit next">
+        <button id="add" class="main">＋ 動きを追加</button>
+        <p id="tip"></p>
+      </div>
+    </section>
+    <section id="controls">
+      <div class="row transport">
+        <button class="main icon" id="play" aria-label="再生">▶</button><button class="icon" id="start" aria-label="最初に戻る">Ⅰ◀</button>
+        <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="再生位置">
+        <output id="time"></output><select id="speed" aria-label="再生速度"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="1.5">1.5×</option></select>
+      </div>
+    </section>
+  </div>
+  </div>
+</main>
+<dialog id="stepOptions">
+  <div class="row"><h2 id="stepTitle"></h2><button data-close class="push icon" aria-label="閉じる">×</button></div>
+  <label class="row">ここまでの移動時間 <select class="push" id="seconds" aria-label="移動時間"></select></label>
+  <button id="remove" class="danger">この動きを削除</button>
+</dialog>
+<dialog id="playOptions">
+  <div class="row"><h2 id="itemTitle"></h2><button data-close class="push icon" aria-label="閉じる">×</button></div>
+  <button id="duplicate">複製して編集</button>
+  <button id="deletePlay" class="danger">作戦を削除</button>
+</dialog>
+<dialog id="roster">
+  <form id="members">
+    <div class="row"><h2>チーム設定</h2><button type="button" data-close class="push icon" aria-label="閉じる">×</button></div>
+    <div class="teams">
+      <label>自チーム<select id="formation0"></select></label>
+      <label>相手チーム<select id="formation1"></select></label>
+    </div>
+    <p>配置を変えると、全場面で選手の位置が移動します。</p>
+    <div class="teams">
+      <label>自チームの守備<select id="press0"></select></label>
+      <label>相手チームの守備<select id="press1"></select></label>
+    </div>
+    <p class="pressNote">ボールを持たれたときの守り方です。「全員連動」がオンなら、手で動かしていない選手に反映されます。</p>
+    <details id="numbers"><summary>背番号と名前を変更</summary>
+    <div class="rosterRow"><span>番号</span><span>選手名（任意）</span><span>相手番号</span></div>
+    <div id="rows"></div></details>
+    <p id="rosterError" role="alert"></p>
+    <div class="row"><button type="button" data-close>キャンセル</button><button class="main push">反映する</button></div>
+  </form>
+</dialog>
+<dialog id="guide">
+  <div class="row"><h2>動きと視線をチームに伝える</h2><button data-close class="push icon" aria-label="閉じる">×</button></div>
+  <ol>
+    <li><b>開始位置を決める</b><p>選手とボールをドラッグします。フォーメーション、名前、守備の方針（前からはめる／ミドルブロック／引いて守る）は「チーム設定」で変更できます。</p></li>
+    <li><b>「動きを追加」で次の場面へ</b><p>「全員連動」がオンなら、ボールを動かすと両チームが動きます。手で動かした選手はその場面で固定されます。ボールを選手に重ねるとその選手が保持し、別の選手に渡すとパスになります。</p></li>
+    <li><b>一人ずつ目線を確認する</b><p>選手をタップして「選手目線」を開くと、見る場所と指示を決められます。</p></li>
+    <li><b>チームに共有</b><p>変更はこのブラウザに自動保存されます。「共有」から選手に渡しましょう。</p></li>
+  </ol>
+  <p>連動は SkillCorner Open Data（Aリーグ 2024/25 の20試合）のトラッキングから推定した動きです。実際の試合とは異なります。</p>
+  <button class="main" data-close>ボードに戻る</button>
+</dialog>
+<dialog id="sharing">
+  <div class="row"><h2>チームに共有</h2><button data-close class="push icon" aria-label="閉じる">×</button></div>
+  <form id="sealForm" novalidate>
+    <label class="field" for="pass">チームの合言葉</label>
+    <div class="row passRow"><input id="pass" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="6文字以上"><button type="button" id="makePass">自動で作る</button></div>
+    <p class="hint" id="passHint">選手はリンクを開くとき、この合言葉を入力します。チームで同じものを使い続けられます。</p>
+    <div class="row shareOpts">
+      <label>閲覧期限 <select id="expiry"><option value="1">1日</option><option value="7" selected>7日</option><option value="30">30日</option><option value="0">期限なし</option></select></label>
+      <label class="check"><input type="checkbox" id="withNames"> 選手名を含める</label>
+    </div>
+    <!-- Links open on the public board by default; a team hosting its own copy can set it here. -->
+    <div id="baseRow"><label class="field" for="viewerBase">チームで開ける作戦ボードのURL</label>
+      <input id="viewerBase" type="url" inputmode="url" autocomplete="off" placeholder="https://…/board.html"></div>
+    <button class="main" id="seal">共有リンクを作る</button>
+  </form>
+  <div id="sendBox" hidden>
+    <div class="sends"><a id="line" class="lineBtn" target="_blank" rel="noopener noreferrer">LINEで送る</a><button id="send">ほかのアプリで送る</button><button id="copy">リンクをコピー</button></div>
+    <input id="url" readonly aria-label="共有リンク">
+    <p class="caution">合言葉はLINEに書かないでください。練習で口頭で伝えるなど、リンクとは別の方法で伝えます。</p>
+    <p id="linkNote" class="hint"></p>
+  </div>
+  <div id="offlineShare"><button id="download">閲覧用HTMLを保存</button><p class="hint">同じ合言葉で開くファイルです。パソコンのブラウザで開けます。</p></div>
+  <details id="backup"><summary>他の端末で編集する</summary>
+  <button id="export">作戦データを保存（JSON）</button>
+  <p class="hint">自分の端末どうしで移すためのファイルです。暗号化されないので、チームには送らないでください。読み込みは作戦一覧の「ファイルを開く」から。</p></details>
+  <p id="shareStatus" role="status"></p>
+</dialog>
+<dialog id="unlock">
+  <form id="unlockForm" novalidate>
+    <h2>チームの作戦を開く</h2>
+    <p>コーチから聞いた合言葉を入力してください。</p>
+    <input id="unlockPass" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-label="合言葉">
+    <label class="check"><input type="checkbox" id="remember" checked> この端末で覚える</label>
+    <p id="unlockError" role="alert"></p>
+    <button class="main" id="unlockGo">開く</button>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script src="vendor/three.min.js"></script>
+<script src="player_glb.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/SkeletonUtils.js"></script>
+<script src="pitch.js"></script>
+<!-- prediction start -->
+<script src="motion_weights.js"></script>
+<script src="shape_weights.js"></script>
+<script src="team_motion.js"></script>
+<!-- prediction end -->
+<script src="board.js"></script>
+</body>
+</html>
