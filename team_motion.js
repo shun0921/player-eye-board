@@ -63,12 +63,24 @@ const teamMotion = (()=>{
     }
     const out=[];for(let j=1;j<=m;j++)if(p[j])out.push([p[j]-1,j-1]);return out;
   }
+  // A restart read from where the ball rests: on the touchline a throw-in, at a corner
+  // arc a corner kick. Neither has offside, and opponents must stand off the ball
+  // (2 m at a throw-in, 9.15 m at a corner).
+  function restart(f){
+    if(!Number.isInteger(f.b))return null;
+    const [x,y]=spot(f);
+    if((x<=1||x>=104)&&(y<=1.5||y>=66.5))return 'corner';
+    if(y<=.8||y>=67.2)return 'throw';
+    return null;
+  }
   function advance(prev,frame,defendingHome,base,press){
     const flip=([x,y])=>[defendingHome?105-x:x,y];
     const start=flip(spot(prev)),end=flip(spot(frame)),length=dist(start,end);
     const fixed=new Set(frame.fixed);
     if(Number.isInteger(frame.b))fixed.add(frame.b);
     const points=prev.p.map(flip),dt=frame.d;
+    // Taken now, or just played (the first touch after it): no offside either way.
+    const setPiece=restart(frame),noOffside=!!(setPiece||restart(prev)),standOff=setPiece==='corner'?9.15:setPiece==='throw'?2:0;
     // Tracking shows outfield players still cover about 1.5 m/s while the ball is
     // near enough to still, so a short ball move must not freeze the pitch.
     const flow=clip(.6+length/18,.6,1);
@@ -98,6 +110,10 @@ const teamMotion = (()=>{
     // The front of the attack: its three most advanced outfield players.
     const front=points.map((_,i)=>i).filter(i=>attacks(i)&&i%11!==0&&i!==frame.b)
       .sort((i,j)=>points[j][0]-points[i][0]).slice(0,3);
+    // The attack's widest outfield player on each side, back line and ball carrier apart.
+    const outfield=points.map((_,i)=>i).filter(i=>attacks(i)&&i%11!==0&&i!==frame.b);
+    const ahead=outfield.slice().sort((i,j)=>points[i][0]-points[j][0]).slice(3);
+    const wide=ahead.length?[ahead.reduce((a,b)=>points[a][1]<points[b][1]?a:b),ahead.reduce((a,b)=>points[a][1]>points[b][1]?a:b)]:[];
     // Each outfield block as it stands, and where the fitted model puts it once the
     // ball arrives. Every player is drawn toward it, so none of them stands still.
     const here=sides.map(ix=>spreadOf(points,ix)),aim=[shapeAt(end,false),shapeAt(end,true)];
@@ -109,7 +125,8 @@ const teamMotion = (()=>{
     // team-mates (closer to the receiver, so the pass can be met), and the rest of
     // the block moves up or drops as one.
     const policy=press&&POLICY[press[defendingHome?0:1]];
-    const heat=policy?clip(policy.heat(end[0]),0,1):0;
+    // At a corner every side marks in its box, whatever its pressing policy.
+    const heat=setPiece==='corner'&&policy?1:policy?clip(policy.heat(end[0]),0,1):0;
     // With a policy the block keeps its shape on purpose, pressing or not.
     const commit=policy?Math.max(heat,.5):0;
     // Off the pressing zone a waiting block only shadows the ball from a distance.
@@ -126,7 +143,8 @@ const teamMotion = (()=>{
     const deep=sides[0].slice().sort((i,j)=>points[j][0]-points[i][0]).slice(0,4);
     // How far the attack's most advanced players are; a back line never steps in front of them.
     const leadOf=P=>Math.max(...sides[1].filter(i=>i!==frame.b).map(i=>P[i][0]));
-    const lineX=clip(Math.max(aim[0].m[0]+aim[0].sd[0]*1.1,leadOf(points)+1.5),0,100);
+    // (From a corner or throw-in there is no offside, so no line to hold against them.)
+    const lineX=clip(Math.max(aim[0].m[0]+aim[0].sd[0]*1.1,noOffside?0:leadOf(orig)+1.5),0,100);
     if(policy&&heat>0){
       // Who marks whom. Pressing is man-oriented: one player on the ball, one on each
       // nearby option, the back line on the forwards with one spare. Solved as a
@@ -136,26 +154,31 @@ const teamMotion = (()=>{
       const carrier=Number.isInteger(frame.b)&&attacks(frame.b)?frame.b:null;
       const side=Math.sign(34-end[1])||1,n=Math.hypot(1,.9);
       // The presser comes from the inside, showing the carrier to the touchline.
-      targets.push({to:[end[0]+1.8/n,end[1]+1.8*.9*side/n],kind:'ball',w:heat});
+      // At a restart the nearest man stands the required distance off, goal-side.
+      const off=Math.max(1.8,standOff),gd=Math.hypot(105-end[0],34-end[1])||1;
+      targets.push({to:standOff?[end[0]+(105-end[0])/gd*off,end[1]+(34-end[1])/gd*off]:[end[0]+1.8/n,end[1]+1.8*.9*side/n],kind:'ball',w:heat});
       for(const r of sides[1]){
         if(r===carrier)continue;
-        const q=points[r],gap=dist(q,end);
-        if(q[0]>=lineX-8){
+        const q=orig[r],gap=dist(q,end);
+        // (From a corner or throw-in every attacker is simply marked goal-side.)
+        if(!noOffside&&q[0]>=lineX-8){
           // A forward on the line: the back line holds level with him, goal-side.
           targets.push({to:[lineX,q[1]+(end[1]-q[1])*.12],kind:'line',r,w:heat});
           continue;
         }
         // Goal-side and a touch ball-side, tighter the nearer he is to the ball.
-        const tight=clip(1.2+gap*.09,1.2,4.5),toGoal=[1,0],toBall=gap?[(end[0]-q[0])/gap,(end[1]-q[1])/gap]:[0,0];
+        const tight=setPiece==='corner'?1:clip(1.2+gap*.09,1.2,4.5),toGoal=[1,0],toBall=gap?[(end[0]-q[0])/gap,(end[1]-q[1])/gap]:[0,0];
         const dir=[toGoal[0]*.75+toBall[0]*.45,toGoal[1]*.75+toBall[1]*.45],m=Math.hypot(...dir)||1;
         // Far from the ball a marker only needs to be close enough to step in.
-        const w=heat*clip(1.15-gap/45,.35,1);
+        // A press locks the near options; one further away is only shadowed, so a pass
+        // stays on (the trap is sprung on it), as in real pressing.
+        const w=setPiece==='corner'&&q[0]>83?1:heat*clip(1.35-gap/30,.25,1);
         targets.push({to:[q[0]+dir[0]/m*tight,q[1]+dir[1]/m*tight],kind:'mark',r,w});
       }
       // Back-line players with no forward to take hold their own channel on the line,
       // so the line keeps its width and the free one is the spare.
       const slotOf=i=>seat&&seat[i]?[0,1].map(d=>aim[0].m[d]+seat[i][d]*aim[0].sd[d]):points[i];
-      for(const i of deep)targets.push({to:[lineX,clip(slotOf(i)[1],6,62)],kind:'hold',own:i,w:heat});
+      for(const i of deep)targets.push({to:setPiece==='corner'?[100,clip(slotOf(i)[1],27,41)]:[noOffside?Math.min(lineX,98.5):lineX,clip(slotOf(i)[1],6,62)],kind:'hold',own:i,w:heat});
       // A covering defender stands off the man his partner takes, not on top of him.
       for(const h of targets)if(h.kind==='hold')for(const l of targets)if(l.kind==='line'){
         const dy=h.to[1]-l.to[1];if(Math.abs(dy)<9)h.to[1]=clip(l.to[1]+(dy||(slotOf(h.own)[1]-l.to[1])||1)/Math.abs(dy||(slotOf(h.own)[1]-l.to[1])||1)*9,5,63);
@@ -165,7 +188,8 @@ const teamMotion = (()=>{
         // Roles follow the formation: each player is matched from his slot in the block
         // as much as from where he stands, so a striker presses and a midfielder marks.
         const slot=slotOf(i);
-        let c=.55*dist(slot,t.to)+.45*dist(q,t.to);
+        // (The man on the ball is simply whoever is nearest: no time to keep roles.)
+        let c=t.kind==='ball'?dist(q,t.to):.55*dist(slot,t.to)+.45*dist(q,t.to);
         if(t.kind==='hold')return t.own===i?c+12:1e3;
         // Defenders only leave the line for a man close to it; others never drop into it.
         if(back&&t.kind==='mark'&&t.to[0]<lineX-11)c+=60;
@@ -173,21 +197,21 @@ const teamMotion = (()=>{
         if(!back&&t.kind==='line')c+=25;
         if(t.kind==='line')c-=15;
         // The furthest-out options matter least: dropping one of them is cheap.
-        if(t.kind==='mark')c-=Math.max(0,30-dist(points[t.r],end))*.4;
-        if(t.kind==='ball')c-=20;
+        if(t.kind==='mark')c-=Math.max(0,30-dist(orig[t.r],end))*.4;
+        if(t.kind==='ball')c-=30;
         return c;
       };
       for(const [k,j] of match(free,targets,cost)){
         const t=targets[j],i=free[k];
         // A zonal block blends the man-oriented spot with its own slot in the shape.
-        const zone=shape(points[i],false),to=t.kind==='mark'?mix(zone,t.to,policy.man):t.to;
+        const zone=shape(points[i],false),to=t.kind==='mark'?mix(zone,t.to,setPiece==='corner'?1:policy.man):t.to;
         task.set(i,{to,w:t.w,first:t.kind==='ball',out:t.kind==='mark'});
       }
     }
     // Allow a sprint, but keep the usual step near what players actually cover.
     const caps=points.map((q,i)=>dt*(i%11===0?Math.min(shapeWeights.reach[1],shapeWeights.keeperPace*2)
       :Math.min(shapeWeights.reach[0],paceAt(dist(q,end))*1.15)));
-    for(const [i,job] of task)caps[i]=Math.max(caps[i],dt*(3.8+(job.first?2.4:1.6)*job.w));
+    for(const [i,job] of task)caps[i]=Math.max(caps[i],dt*(3.8+(job.first?2.8:1.6)*job.w));
     // A forward well short of the last line runs to it instead of drifting.
     for(const i of front)if(!fixed.has(i)&&end[0]<lineNow-6&&lineNow-points[i][0]>8)caps[i]=Math.max(caps[i],dt*4.5);
 
@@ -224,8 +248,14 @@ const teamMotion = (()=>{
         if((q[1]-34)*(end[1]-34)<0)goal[1]=q[1]+(goal[1]-q[1])*.63;
         if(line>.68&&travel[0]>0)goal[0]+=Math.min(2,travel[0]*.16);
       }
+      // The widest player on each side holds the touchline, so the attack keeps its width,
+      // most of all just after winning the ball when the team is still compact.
+      if(attack&&wide.includes(i)){
+        const lane=goal[1]<34?7:61,room=Math.abs(lane-goal[1]);
+        if(room>4)goal[1]+=(lane-goal[1])*Math.min(.4,.1+room/60);
+      }
       // Forwards pin the last line, just onside, so the attack keeps its depth.
-      if(attack&&front.includes(i)&&end[0]<lineNow-6){
+      if(attack&&!noOffside&&front.includes(i)&&end[0]<lineNow-6){
         const pin=lineNow-1.5-front.indexOf(i)*2.5;
         if(goal[0]<pin)goal[0]+=(pin-goal[0])*.55;
       }
@@ -253,7 +283,13 @@ const teamMotion = (()=>{
       }
     }
     const final=result.map((q,i)=>{const o=fixed.has(i)||task.has(i)?[0,0]:lift(i,end);return inside([q[0]+o[0],q[1]+o[1]])});
-    if(policy){
+    // At a restart opponents of the taker keep the required distance from the ball.
+    if(standOff)for(const i of sides[0]){
+      if(fixed.has(i))continue;
+      const q=final[i],d=dist(q,end);
+      if(d<standOff){const u=d>.01?[(q[0]-end[0])/d,(q[1]-end[1])/d]:[(105-end[0])/105,0];final[i]=inside([end[0]+u[0]*standOff,end[1]+u[1]*standOff])}
+    }
+    if(policy&&!noOffside){
       // Whatever the block does, its back line ends goal-side of the forwards it faces,
       // within a step of the others, never in front of them.
       const lead=leadOf(final)+1;
@@ -286,7 +322,7 @@ const teamMotion = (()=>{
     // Nobody the board moves ends a step offside: beyond the ball and the second-last
     // defender, he checks back to the line. Players placed by hand stay where they are.
     const offside=Math.max(lastLine(final),end[0]);
-    for(let i=0;i<22;i++)if(attacks(i)&&!fixed.has(i)&&i%11!==0&&final[i][0]>offside-.3&&final[i][0]>52.5)final[i][0]=Math.max(52.5,offside-.3);
+    for(let i=0;i<22;i++)if(!noOffside&&attacks(i)&&!fixed.has(i)&&i%11!==0&&final[i][0]>offside-.3&&final[i][0]>52.5)final[i][0]=Math.max(52.5,offside-.3);
     return final.map((q,i)=>fixed.has(i)?frame.p[i]:flip(q).map(x=>Math.round(x*100)/100));
   }
 
@@ -338,6 +374,7 @@ const teamMotion = (()=>{
   // Bring attackers the board placed (not the coach) back onside: beyond the ball and the
   // second-last defender in the opponent's half they check back to the line.
   function onside(frame,defendingHome){
+    if(restart(frame))return frame.p.map(q=>q.slice());
     const flip=([x,y])=>[defendingHome?105-x:x,y],P=frame.p.map(flip),ball=flip(spot(frame));
     const fixed=new Set(frame.fixed||[]);if(Number.isInteger(frame.b))fixed.add(frame.b);
     const attacks=i=>(i<11)!==defendingHome;
@@ -345,5 +382,5 @@ const teamMotion = (()=>{
     return P.map((q,i)=>attacks(i)&&!fixed.has(i)&&i%11!==0&&q[0]>line-.3&&q[0]>52.5?[Math.max(52.5,line-.3),q[1]]:q)
       .map(q=>flip(q).map(x=>Math.round(x*100)/100));
   }
-  return {advance,fillMissing,spot,onside};
+  return {advance,fillMissing,spot,onside,restart};
 })();

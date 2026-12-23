@@ -272,13 +272,13 @@ function drawField(f) {
   // are eased apart so both numbers stay readable. Positions on the pitch are unchanged.
   const shown=players.map(px);
   for(let it=0;it<4;it++)for(let i=0;i<22;i++)for(let j=i+1;j<22;j++){
-    const a=shown[i],b=shown[j],dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy),want=r*1.55;
+    const a=shown[i],b=shown[j],dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy),want=r*1.45;
     if(d>=want)continue;
     const ux=d>.01?dx/d:1,uy=d>.01?dy/d:0,push=(want-d)/2;
     a[0]-=ux*push;a[1]-=uy*push;b[0]+=ux*push;b[1]+=uy*push;
   }
   // Never more than a little way from where the player really is.
-  players.forEach((q,i)=>{const t=px(q),dx=shown[i][0]-t[0],dy=shown[i][1]-t[1],d=Math.hypot(dx,dy),cap=r*.7;
+  players.forEach((q,i)=>{const t=px(q),dx=shown[i][0]-t[0],dy=shown[i][1]-t[1],d=Math.hypot(dx,dy),cap=r*.5;
     if(d>cap)shown[i]=[t[0]+dx/d*cap,t[1]+dy/d*cap]});
   const me=shown[S.sel];
   const cone=g.createRadialGradient(...me,0,...me,28*s);
@@ -485,6 +485,15 @@ function updateTip(){
   if(rush){
     $('tip').textContent=(rush.i<11?'':'相手')+board.nums[rush.i]+'番が秒速'+rush.v.toFixed(0)+
       'mで走る配置です（一流選手の全力でも約10m）。この動きの時間を延ばすか、距離を縮めましょう。';
+    // One tap: the shortest step time in which that run is a hard but real sprint.
+    const run=distance(board.steps[step-1].p[rush.i],board.steps[step].p[rush.i]);
+    const fit=seconds.find(n=>n>board.steps[step].d&&run/n<=7)||seconds.at(-1);
+    if(fit>board.steps[step].d){
+      const fix=document.createElement('button');
+      fix.className='tipFix';fix.textContent='時間を'+fit+'秒に延ばす';
+      fix.onclick=()=>change(()=>{board.steps[step].d=fit;if(board.linked)coordinate(board,step)});
+      $('tip').append(' ',fix);
+    }
   }
   $('tip').classList.toggle('warn',!!rush);
   if(step)$('frames').children[step].querySelector('small').textContent=stepDescription(step);

@@ -256,6 +256,8 @@ details{border-top:1px solid var(--line);margin-top:14px}
 /* Phones: drop the brand name in the editor so the save status has room. */
 @media(max-width:460px){body:not(.listing) .brand{font-size:0;gap:0}}
 #tip.warn{color:#ffb4a8}
+.tipFix{display:inline-flex;align-items:center;min-height:36px;margin:6px 0 0;padding:6px 14px;border-radius:999px;border:1px solid #ffb4a8;background:#3a1f1c;color:#ffd9d2;font:inherit;font-weight:750;cursor:pointer}
+.tipFix:active{transform:scale(.97)}
 /* Laptop screens: fit the pitch so the play controls stay on screen. */
 @media(min-width:1101px),(min-width:781px) and (orientation:landscape){
   body:not(.reading,.large) #field{width:min(100%,calc((100dvh - 352px)*113/76));min-width:min(100%,520px);margin-inline:auto}
