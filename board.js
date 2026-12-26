@@ -184,8 +184,18 @@ function compile(rebuild=false) {
   for(let k=0;k<frames.length;k++){
     const a=frames[k], b=frames[k+1]||a, count=frames.length===1?1:(times[k+1]-times[k])*30;
     if(frames.length>1&&a===b)break;
+    // A pass is struck, not rolled for the whole step: the passer keeps the ball, then
+    // plays it at a realistic pace (about 10 m/s for a short ball, 20 m/s for a long
+    // one) so it arrives as the step ends. Long balls are lifted over the players.
+    const travel=(()=>{
+      if(a.b===b.b||frames.length===1)return null;
+      const from=contacts[k],to=contacts[k+1]||contacts[k],len=distance(from,to),d=frames[k+1]?frames[k+1].d:0;
+      const lofted=len>30,speed=Math.min(24,8+.3*len)*(lofted?.8:1);
+      const flight=Number.isInteger(a.b)?Math.min(d,Math.max(.25,len/speed)):d;
+      return {len,lofted,hold:d?1-flight/d:0,height:lofted?Math.min(11,2+(len-30)*.28):0};
+    })();
     if(a.b!==b.b){
-      if(Number.isInteger(a.b))P[a.b].kicks.push({k:'pass',t:times[k],f:'R',s:'push'});
+      if(Number.isInteger(a.b))P[a.b].kicks.push({k:'pass',t:times[k]+(travel?travel.hold*(times[k+1]-times[k]):0),f:'R',s:'push'});
       if(Number.isInteger(b.b))P[b.b].kicks.push({k:'recv',t:times[k+1],f:'R',skip:!!frames[k+2]&&frames[k+2].b!==b.b});
     }
     // Slightly different arrival timing for nearby players and delayed cover.
@@ -198,6 +208,7 @@ function compile(rebuild=false) {
     // The carrier keeps the ball at the same offset from his feet while he dribbles.
     const offset=f=>{const c=f===a?contacts[k]:contacts[k+1]||contacts[k],q=f.p[a.b];return [c[0]-q[0],c[1]-q[1]]};
     const grip=held&&[offset(a),offset(b)];
+    let kickAt=contacts[k];
     for(let j=k?1:0;j<=count;j++){
       const u=j/count, bump=16*u*u*(1-u)*(1-u);
       for(const p of P){
@@ -211,10 +222,20 @@ function compile(rebuild=false) {
       if(held){
         const c=P[a.b].pos.at(-1),o=lerp2(grip[0],grip[1],sm(0,1,u));
         ballS.push([c[0]+o[0],.11,c[1]+o[1]]);
+      }else if(travel&&Number.isInteger(a.b)&&u<travel.hold){
+        // Still at the passer's feet, moving with him until the moment he plays it.
+        const c=P[a.b].pos.at(-1),o=offset(a);
+        ballS.push([c[0]+o[0],.11,c[1]+o[1]]);
       }else{
-        const [x,z]=lerp2(contacts[k],contacts[k+1]||contacts[k],u);
-        ballS.push([x,.11,z]);
+        // In flight: from where it was struck to the receiver. Along the ground it
+        // slows a little as it rolls; in the air it keeps its pace and follows an arc.
+        const s0=travel?travel.hold:0,s=s0<1?(u-s0)/(1-s0):1;
+        const start=travel&&Number.isInteger(a.b)&&s0>0?kickAt:contacts[k];
+        const e=travel?.lofted?s:1-Math.pow(1-s,1.35);
+        const [x,z]=lerp2(start,contacts[k+1]||contacts[k],e);
+        ballS.push([x,.11+(travel?.height||0)*4*s*(1-s),z]);
       }
+      if(travel&&Number.isInteger(a.b)&&u<travel.hold)kickAt=[ballS.at(-1)[0],ballS.at(-1)[2]];
     }
   }
   BSH=ballS;

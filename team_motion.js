@@ -99,7 +99,8 @@ const teamMotion = (()=>{
     // The slot response is a layer over the shared movement: taken off for the old
     // ball position here and put back for the new one at the end. It therefore always
     // equals the fitted offset, however many steps are chained.
-    const lift=(i,ball)=>{if(!seat||!seat[i])return [0,0];
+    // (Not for keepers: they position from their own back line, below.)
+    const lift=(i,ball)=>{if(!seat||!seat[i]||i%11===0)return [0,0];
       const o=slotShift(seat[i],ball,attacks(i)),sd=shapeAt(ball,attacks(i)).sd;return [o[0]*sd[0],o[1]*sd[1]]};
     const orig=points.map(q=>q.slice());
     points.forEach((q,i)=>{const o=lift(i,start);points[i]=[q[0]-o[0],q[1]-o[1]]});
@@ -251,10 +252,15 @@ const teamMotion = (()=>{
       const line=clip(depth(i)/55,0,1);
       let goal=model.slice();
       if(keeper){
-        const own=attack?0:105,sign=attack?1:-1;
-        const range=Math.abs(end[0]-own);
-        const guard=[own+sign*clip(range*.15,1.3,14),34+(end[1]-34)*clip(6/(range+10),.08,.4)];
-        goal=mix(model,guard,attack?.55:.65);
+        // The goalkeeper sweeps behind his own back line: in tracking data his distance
+        // from goal is about 0.42 x the line's height (4 m with the line at 15 m, 13 m at
+        // 35 m, 21 m at 51 m), and he stays between the ball and the middle of the goal.
+        // (At a set piece, and with the ball near goal, he stays on his line.)
+        const own=attack?0:105,sign=attack?1:-1,range=Math.abs(end[0]-own);
+        const mates=sides[attack?1:0].filter(j=>j%11!==0),line=Math.min(...mates.map(j=>Math.abs(orig[j][0]-own)));
+        const out=setPiece?clip(range*.15,1.3,6):clip(Math.min(.42*line-2,range*.6),1.3,30);
+        const guard=[own+sign*out,34+(end[1]-34)*clip(6/(range+10),.06,.4)];
+        goal=mix(model,guard,.85);
       }else if(!attack){
         // Nearest defender closes the receiver, second provides cover on the goal side.
         const rank=defence.indexOf(i);
