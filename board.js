@@ -1228,7 +1228,11 @@ function collection(){
     $('saved').append(row);
   }
   $('examples').replaceChildren();
-  for(const a of [example(),switchPlay(),corner()]){
+  // In the open-play samples only our team's runs are planned; the opponents react
+  // through the linked model, as they would in a play the coach makes. (The corner
+  // keeps its hand-set marking.)
+  const ownRuns=a=>{identifyEdits(a);for(const f of a.steps)f.fixed=f.fixed.filter(i=>i<11||i===f.b);return a};
+  for(const a of [ownRuns(example()),ownRuns(switchPlay()),corner()]){
     coordinate(a);
     const b=element('button','example');
     b.append(thumbnail(a,true),element('b','',a.title),element('small','',duration(a)));

@@ -114,6 +114,18 @@ const teamMotion = (()=>{
     const outfield=points.map((_,i)=>i).filter(i=>attacks(i)&&i%11!==0&&i!==frame.b);
     const ahead=outfield.slice().sort((i,j)=>points[i][0]-points[j][0]).slice(3);
     const wide=ahead.length?[ahead.reduce((a,b)=>points[a][1]<points[b][1]?a:b),ahead.reduce((a,b)=>points[a][1]>points[b][1]?a:b)]:[];
+    // A cross on: the ball wide in the final third. The attack fills the box the way
+    // teams are coached to: a near-post run, the penalty spot, a far-post run, one
+    // waiting for the cut-back and one on the edge of the box for the second ball,
+    // while the deepest three stay back as cover.
+    const crossing=!setPiece&&end[0]>82&&Math.abs(end[1]-34)>13;
+    const boxRole=new Map();
+    if(crossing){
+      const s=Math.sign(end[1]-34),near=34+s*5,far=34-s*7;
+      const spots=[[99.5,near],[94.5,34-s*1],[98.5,far],[88,34+s*7],[83,34-s*2]];
+      const free=ahead.filter(i=>!fixed.has(i)&&i!==frame.b);
+      for(const [k,j] of match(free,spots,(i,q)=>dist(orig[i],q)))boxRole.set(free[k],spots[j]);
+    }
     // Each outfield block as it stands, and where the fitted model puts it once the
     // ball arrives. Every player is drawn toward it, so none of them stands still.
     const here=sides.map(ix=>spreadOf(points,ix)),aim=[shapeAt(end,false),shapeAt(end,true)];
@@ -178,6 +190,12 @@ const teamMotion = (()=>{
       // Back-line players with no forward to take hold their own channel on the line,
       // so the line keeps its width and the free one is the spare.
       const slotOf=i=>seat&&seat[i]?[0,1].map(d=>aim[0].m[d]+seat[i][d]*aim[0].sd[d]):points[i];
+      if(crossing){
+        // Against a cross: a midfielder blocks the cut-back and another holds the edge
+        // of the box for the second ball, in front of the centre backs.
+        const s=Math.sign(end[1]-34);
+        targets.push({to:[88.5,34+s*5],kind:'screen',w:Math.max(heat,.8)},{to:[85,34-s*2],kind:'screen',w:Math.max(heat,.8)});
+      }
       for(const i of deep)targets.push({to:setPiece==='corner'?[100,clip(slotOf(i)[1],27,41)]:[noOffside?Math.min(lineX,98.5):lineX,clip(slotOf(i)[1],6,62)],kind:'hold',own:i,w:heat});
       // A covering defender stands off the man his partner takes, not on top of him.
       for(const h of targets)if(h.kind==='hold')for(const l of targets)if(l.kind==='line'){
@@ -195,6 +213,8 @@ const teamMotion = (()=>{
         if(back&&t.kind==='mark'&&t.to[0]<lineX-11)c+=60;
         if(back&&t.kind==='ball'&&t.to[0]<lineX-11)c+=60;
         if(!back&&t.kind==='line')c+=25;
+        // Screens are midfielders' work, and they matter more than marking a man far away.
+        if(t.kind==='screen')c+=back?40:-12;
         if(t.kind==='line')c-=15;
         // The furthest-out options matter least: dropping one of them is cheap.
         if(t.kind==='mark')c-=Math.max(0,30-dist(orig[t.r],end))*.4;
@@ -214,6 +234,8 @@ const teamMotion = (()=>{
     for(const [i,job] of task)caps[i]=Math.max(caps[i],dt*(3.8+(job.first?2.8:1.6)*job.w));
     // A forward well short of the last line runs to it instead of drifting.
     for(const i of front)if(!fixed.has(i)&&end[0]<lineNow-6&&lineNow-points[i][0]>8)caps[i]=Math.max(caps[i],dt*4.5);
+    // Runs into the box for a cross are made at a sprint; so is a screen dropping in front of the box.
+    for(const [i,q] of boxRole)if(dist(orig[i],q)>6)caps[i]=Math.max(caps[i],dt*6.2);
 
     // Pressing players leave the slot layer: they move from where they really stand.
     const from=i=>task.has(i)?orig[i]:points[i];
@@ -250,7 +272,10 @@ const teamMotion = (()=>{
       }
       // The widest player on each side holds the touchline, so the attack keeps its width,
       // most of all just after winning the ball when the team is still compact.
-      if(attack&&wide.includes(i)){
+      // In a crossing position the box roles come first.
+      const role=attack&&boxRole.get(i);
+      if(role){goal[0]+=(role[0]-goal[0])*.4;goal[1]+=(role[1]-goal[1])*.4}
+      else if(attack&&wide.includes(i)){
         const lane=goal[1]<34?7:61,room=Math.abs(lane-goal[1]);
         if(room>4)goal[1]+=(lane-goal[1])*Math.min(.4,.1+room/60);
       }
